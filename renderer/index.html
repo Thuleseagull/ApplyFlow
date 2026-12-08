@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;" />
+  <title>JobPilot 求职助手</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="top">
+      <div class="brand">
+        <span class="logo">JP</span>
+        <div>
+          <div class="title">JobPilot 求职助手</div>
+          <div class="subtitle">Boss 直聘批量投递 · 自用版</div>
+        </div>
+      </div>
+      <div class="conn" id="conn">页面未打开</div>
+      <div class="grow"></div>
+      <button class="btn" id="btn-open">打开 Boss 直聘</button>
+      <button class="btn" id="btn-reload">刷新</button>
+      <button class="btn" id="btn-fullscreen" aria-pressed="false" title="F11">网页全屏</button>
+      <button class="btn" id="btn-fullscreen-stop" hidden>停止</button>
+    </header>
+
+    <main class="body">
+      <section class="stage">
+        <webview id="wv" partition="persist:boss"></webview>
+        <div class="placeholder" id="ph">
+          <div class="ph-title">右上角点「打开 Boss 直聘」</div>
+          <div class="ph-sub">扫码登录 → 选好城市和搜索词 → 停在职位列表页 → 回到这里点「开始投递」</div>
+        </div>
+      </section>
+
+      <aside class="panel">
+        <div class="tabs">
+          <button class="tab active" data-tab="config">投递参数</button>
+          <button class="tab" data-tab="history">已投记录</button>
+        </div>
+
+        <div class="pane" id="pane-config">
+          <div class="notice">本工具只做「帮你点按钮」，所有判断都在本地完成。建议第一次先开干跑模式跑一遍，确认过滤结果没问题再真投。</div>
+
+          <div class="field">
+            <label>招呼语</label>
+            <textarea id="greeting" rows="4"></textarea>
+            <label class="check"><input type="checkbox" id="sendGreeting" /> 发送上面这句（关掉则用站点默认招呼）</label>
+          </div>
+
+          <div class="field">
+            <label>岗位名必须包含 <span class="hint">逗号分隔，空=不限</span></label>
+            <input id="includeTitle" placeholder="实习, 校招, 应届" />
+          </div>
+          <div class="field">
+            <label>岗位名排除词</label>
+            <input id="excludeTitle" placeholder="销售, 外包, 兼职" />
+          </div>
+          <div class="field">
+            <label>城市关键词 <span class="hint">按卡片地区文本匹配，空=不限</span></label>
+            <input id="cityKeywords" placeholder="长沙, 武汉" />
+          </div>
+          <div class="field">
+            <label>公司黑名单</label>
+            <input id="companyBlacklist" placeholder="某某科技, 某某外包" />
+          </div>
+          <div class="field">
+            <label>期望月薪下限（K）<span class="hint">0=不限制，日薪会按 21.75 天折算</span></label>
+            <input id="salaryMinK" type="number" min="0" step="1" />
+          </div>
+
+          <div class="grid2">
+            <div class="field">
+              <label>本轮上限</label>
+              <input id="maxPerRound" type="number" min="1" step="1" />
+            </div>
+            <div class="field">
+              <label>每日上限</label>
+              <input id="maxPerDay" type="number" min="1" step="1" />
+            </div>
+            <div class="field">
+              <label>最多翻页</label>
+              <input id="maxPages" type="number" min="1" step="1" />
+            </div>
+            <div class="field">
+              <label>节奏</label>
+              <select id="paceLevel"></select>
+            </div>
+          </div>
+
+          <label class="check"><input type="checkbox" id="autoNextPage" /> 本页投完自动翻下一页</label>
+          <label class="check"><input type="checkbox" id="skipChated" /> 跳过已沟通过的岗位</label>
+          <label class="check"><input type="checkbox" id="skipSameCompany" /> 同一家公司只投一次</label>
+          <label class="check strong"><input type="checkbox" id="dryRun" /> 干跑模式（只识别和筛选岗位）</label>
+
+          <div class="tips">
+            <div class="tips-title">什么时候会被自动停下</div>
+            <ul>
+              <li>页面出现「访问受限」「账号异常」「安全验证」等提示</li>
+              <li>连续 3 个岗位投递失败（会先暂停几分钟再重试）</li>
+              <li>到达本轮 / 每日上限，或没有下一页</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="pane hidden" id="pane-history">
+          <div class="history-head">
+            <div class="history-count" id="historyCount">共 0 条</div>
+            <button class="btn tiny danger" id="btn-clear-history">清空记录</button>
+          </div>
+          <div class="history-list" id="historyList"></div>
+        </div>
+
+        <div class="actionbar">
+          <button class="btn primary" id="btn-start">开始投递</button>
+          <button class="btn" id="btn-stop" disabled>停止</button>
+          <button class="btn" id="btn-one">试投 1 个</button>
+          <button class="btn" id="btn-diag">诊断页面</button>
+          <button class="btn" id="btn-export">导出日志</button>
+        </div>
+
+        <div class="statusbar">
+          <div class="bar"><div class="bar-fill" id="barFill"></div></div>
+          <div class="counters">
+            <span class="c ok">成功 <b id="cOk">0</b></span>
+            <span class="c skip">跳过 <b id="cSkip">0</b></span>
+            <span class="c fail">失败 <b id="cFail">0</b></span>
+            <span class="c today">今日 <b id="cToday">0</b></span>
+            <span class="c page">第 <b id="cPage">0</b> 页</span>
+          </div>
+        </div>
+
+        <div class="log" id="log"></div>
+      </aside>
+    </main>
+  </div>
+
+  <script src="engine/filters.js"></script>
+  <script src="engine/pace.js"></script>
+  <script src="engine/boss-page.js"></script>
+  <script src="engine/runner.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
